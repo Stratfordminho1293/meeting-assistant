@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>회의 도우미: 실시간 자막 + 번역 + 대답 제안</title>
+<style>
+  :root { --bg:#0f1115; --panel:#181b22; --line:#262b37; --text:#f2f4f8; --muted:#8b93a7; --accent:#4f8cff; --ko:#ffd866; --me:#7ee0a1; }
+  * { box-sizing:border-box; }
+  html, body { height:100%; }
+  body { margin:0; font-family:-apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; background:var(--bg); color:var(--text); display:flex; flex-direction:column; }
+  header { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:10px 14px; background:var(--panel); border-bottom:1px solid var(--line); }
+  h1 { font-size:16px; margin:0 10px 0 0; }
+  button, select, input, textarea { font:inherit; font-size:14px; color:var(--text); }
+  button, select { padding:7px 12px; border-radius:8px; border:1px solid #2c3140; background:#222734; cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); font-weight:600; }
+  button.stop { background:#e5484d; border-color:#e5484d; }
+  button.active { background:#2f7d4f; border-color:#2f7d4f; }
+  #status { font-size:13px; color:var(--muted); margin-left:auto; }
+  #status.on::before { content:"● "; color:#3ddc84; }
+
+  #setup { padding:14px; background:#13161c; border-bottom:1px solid var(--line); display:grid; grid-template-columns: 1fr 340px; gap:14px; }
+  #setup.hidden { display:none; }
+  #setup label { display:block; font-size:13px; color:var(--muted); margin:0 0 4px; }
+  #setup textarea { width:100%; height:150px; background:#0c0e12; border:1px solid #2c3140; border-radius:8px; padding:10px; resize:vertical; line-height:1.5; }
+  #setup input, #setup select { width:100%; background:#0c0e12; border:1px solid #2c3140; border-radius:8px; padding:8px; margin-bottom:8px; }
+  .note { font-size:12px; color:var(--muted); line-height:1.5; }
+
+  #main { flex:1; display:grid; grid-template-columns: 1fr 1fr; min-height:0; }
+  #convoWrap, #suggestWrap { overflow-y:auto; padding:14px; }
+  #convoWrap { border-right:1px solid var(--line); }
+  .paneTitle { font-size:13px; color:var(--muted); margin:0 0 10px; display:flex; align-items:center; gap:8px; }
+  #captions { font-size:var(--fs,20px); line-height:1.5; }
+  .line { margin-bottom:14px; padding-bottom:10px; border-bottom:1px solid #222733; }
+  .who { font-size:12px; color:var(--muted); }
+  .line.me .who { color:var(--me); }
+  .line.me .en { color:var(--me); }
+  .ko { color:var(--ko); font-weight:600; margin-top:3px; }
+  .line.me .ko { display:none; }
+  .interim .en, .interim .ko { opacity:.6; }
+  .empty { color:var(--muted); font-size:15px; line-height:1.6; }
+
+  #gist { font-size:15px; color:var(--ko); margin-bottom:10px; min-height:20px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin-bottom:10px; cursor:pointer; transition:border-color .15s; }
+  .card:hover { border-color:var(--accent); }
+  .card.chosen { border-color:var(--me); box-shadow:0 0 0 1px var(--me) inset; }
+  .tag { display:inline-block; font-size:12px; font-weight:700; padding:2px 8px; border-radius:999px; margin-bottom:6px; }
+  .t-agree { background:#1f4d33; color:#9ff0bf; }
+  .t-question { background:#1f3a66; color:#a9c8ff; }
+  .t-disagree { background:#5c2328; color:#ffb3b8; }
+  .t-opinion { background:#4d3d14; color:#ffe08a; }
+  .card .en { font-size:calc(var(--fs,20px) + 1px); line-height:1.45; }
+  .card .ko { font-size:14px; font-weight:400; color:var(--muted); }
+  #askRow { display:flex; gap:6px; margin-top:6px; }
+  #askRow input { flex:1; background:#0c0e12; border:1px solid #2c3140; border-radius:8px; padding:8px; }
+  .spinner { display:inline-block; width:12px; height:12px; border:2px solid var(--muted); border-top-color:transparent; border-radius:50%; animation:spin .8s linear infinite; vertical-align:middle; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  kbd { background:#222734; border:1px solid #333a4b; border-radius:4px; padding:0 5px; font-size:12px; }
+  @media (max-width: 800px) { #main { grid-template-columns:1fr; } #setup { grid-template-columns:1fr; } #convoWrap { border-right:none; border-bottom:1px solid var(--line); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>회의 도우미</h1>
+  <button id="startBtn" class="primary">시작</button>
+  <button id="meBtn" title="누르고 있는 동안(또는 스페이스바를 누르는 동안) 들리는 말은 '나'로 기록">나 말하는 중 <kbd>Space</kbd></button>
+  <select id="srcLang" title="상대방 언어">
+    <option value="en-US">영어 (미국)</option>
+    <option value="en-GB">영어 (영국)</option>
+  </select>
+  <button id="setupBtn">회의 정보 / 설정</button>
+  <button id="pipBtn" title="Zoom 위에 떠 있는 창으로 보기">떠 있는 창</button>
+  <button id="smaller">가-</button>
+  <button id="bigger">가+</button>
+  <button id="saveBtn">기록 저장</button>
+  <button id="clearBtn">지우기</button>
+  <span id="status">대기 중</span>
+</header>
+
+<section id="setup">
+  <div>
+    <label>회의 정보 (한국어로 써도 돼요): 주제, 내 입장, 꼭 말하고 싶은 것, 피하고 싶은 것, 친구에 대한 정보 등</label>
+    <textarea id="context" placeholder="예) 친구 Mike와 내년 봄 공동 창업 아이디어(반려동물 사진 앱)에 대해 이야기함.&#10;내 입장: 아이디어는 좋지만 초기 투자금은 최대 1만 달러까지만 가능.&#10;물어보고 싶은 것: Mike가 일주일에 몇 시간 쓸 수 있는지, 마케팅 계획.&#10;말투: 친한 친구 사이, 편하게."></textarea>
+    <label style="margin-top:8px">대답 스타일</label>
+    <select id="style">
+      <option value="casual">친구끼리 편한 말투</option>
+      <option value="polite">정중한 비즈니스 말투</option>
+    </select>
+    <label>영어 난이도</label>
+    <select id="level">
+      <option value="easy">쉽고 짧게 (읽기 편하게)</option>
+      <option value="natural">자연스러운 원어민 수준</option>
+    </select>
+  </div>
+  <div>
+    <label>AI 서비스</label>
+    <select id="provider">
+      <option value="anthropic">Claude (Anthropic)</option>
+      <option value="openai">ChatGPT (OpenAI)</option>
+      <option value="gemini">Gemini (Google)</option>
+    </select>
+    <label>모델 이름</label>
+    <input id="model" placeholder="">
+    <label>API 키</label>
+    <input id="apiKey" type="password" placeholder="여기에 붙여넣기" autocomplete="off">
+    <div class="note">키와 회의 정보는 이 컴퓨터의 브라우저에만 저장되고, 선택한 AI 서비스로만 전송돼요.<br>
+      키 발급: console.anthropic.com / platform.openai.com / aistudio.google.com</div>
+    <button id="saveSetup" class="primary" style="margin-top:10px;width:100%">저장하고 닫기</button>
+  </div>
+</section>
+
+<div id="main">
+  <div id="convoWrap">
+    <div class="paneTitle">대화 (친구 말 + 한국어 번역)</div>
+    <div id="captions"><div class="empty">1) <b>회의 정보 / 설정</b>에 회의 내용과 API 키를 넣고<br>2) Zoom 소리를 스피커로 틀어 둔 뒤<br>3) <b>시작</b>을 누르세요.<br><br>내가 말할 때는 <kbd>Space</kbd>를 누르고 있거나, 제안 카드를 클릭한 뒤 그대로 읽으면 '나'로 기록돼요.</div></div>
+  </div>
+  <div id="suggestWrap">
+    <div class="paneTitle">추천 대답 (클릭하면 선택) <span id="sugSpin"></span> <button id="regenBtn" style="margin-left:auto;padding:4px 10px">다시 제안</button></div>
+    <div id="gist"></div>
+    <div id="suggestions"></div>
+    <div id="askRow"><input id="askInput" placeholder="직접 요청: 예) 가격을 낮춰달라고 정중하게 말하고 싶어"><button id="askBtn">제안받기</button></div>
+  </div>
+</div>
+
+<script>
+let pipWin = null;
+const $ = s => document.querySelector(s) || (pipWin && pipWin.document.querySelector(s));
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const captionsEl = $('#captions'), statusEl = $('#status'), startBtn = $('#startBtn');
+const DEFAULT_MODELS = { anthropic: 'claude-haiku-4-5', openai: 'gpt-4.1-mini', gemini: 'gemini-2.5-flash' };
+
+let recog = null, running = false, translator = null, translatorTried = false;
+let interimEl = null, lastInterim = '', interimTimer = null;
+let meHeld = false, meToggled = false, chosenSuggestion = null;
+let sugReqId = 0, sugTimer = null, fontSize = 20;
+const convo = []; // {who:'friend'|'me', en, ko, time}
+
+function setStatus(t, on) { statusEl.textContent = t; statusEl.classList.toggle('on', !!on); }
+const isMe = () => meHeld || meToggled;
+
+// ---------- Settings ----------
+const S = {
+  load() {
+    const d = JSON.parse(localStorage.getItem('meetingAssistant') || '{}');
+    $('#context').value = d.context || '';
+    $('#provider').value = d.provider || 'anthropic';
+    $('#model').value = d.model || DEFAULT_MODELS[$('#provider').value];
+    $('#apiKey').value = d.apiKey || '';
+    $('#style').value = d.style || 'casual';
+    $('#level').value = d.level || 'easy';
+    if (d.apiKey && d.context) $('#setup').classList.add('hidden');
+  },
+  save() {
+    localStorage.setItem('meetingAssistant', JSON.stringify({
+      context: $('#context').value, provider: $('#provider').value, model: $('#model').value.trim(),
+      apiKey: $('#apiKey').value.trim(), style: $('#style').value, level: $('#level').value }));
+  },
+  get() { return JSON.parse(localStorage.getItem('meetingAssistant') || '{}'); }
+};
+$('#provider').onchange = () => { $('#model').value = DEFAULT_MODELS[$('#provider').value]; };
+$('#setupBtn').onclick = () => $('#setup').classList.toggle('hidden');
+$('#saveSetup').onclick = () => { S.save(); $('#setup').classList.add('hidden'); setStatus('설정 저장됨', running); };
+S.load();
+
+// ---------- Translation ----------
+async function initTranslator() {
+  if (translatorTried) return; translatorTried = true;
+  try {
+    if ('Translator' in self) {
+      const o = { sourceLanguage: 'en', targetLanguage: 'ko' };
+      if (await Translator.availability(o) !== 'unavailable') {
+        setStatus('번역 모델 준비 중...');
+        translator = await Translator.create({ ...o, monitor(m) { m.addEventListener('downloadprogress', e => setStatus(`번역 모델 다운로드 ${Math.round(e.loaded*100)}%`)); } });
+      }
+    }
+  } catch (e) { translator = null; }
+}
+async function translate(text) {
+  if (!text.trim()) return '';
+  if (translator) { try { return await translator.translate(text); } catch (_) {} }
+  try {
+    const r = await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ko&dt=t&q=' + encodeURIComponent(text));
+    const d = await r.json(); return d[0].map(x => x[0]).join('');
+  } catch (_) {}
+  try {
+    const r = await fetch('https://api.mymemory.translated.net/get?langpair=en|ko&q=' + encodeURIComponent(text));
+    return (await r.json()).responseData.translatedText;
+  } catch (_) {}
+  return '(번역 실패)';
+}
+
+// ---------- Conversation rendering ----------
+function clearEmpty() { captionsEl.querySelector('.empty')?.remove(); }
+function scrollConvo() { const w = $('#convoWrap') || captionsEl.parentElement; w.scrollTop = w.scrollHeight; }
+function makeLine(cls) {
+  const d = document.createElement('div'); d.className = 'line ' + (cls || '');
+  d.innerHTML = '<div class="who"></div><div class="en"></div><div class="ko"></div>'; return d;
+}
+function showInterim(text) {
+  clearEmpty();
+  if (!interimEl) { interimEl = makeLine('interim'); captionsEl.appendChild(interimEl); }
+  const me = isMe() || similarToChosen(text);
+  interimEl.classList.toggle('me', me);
+  interimEl.querySelector('.who').textContent = me ? '나' : '친구';
+  interimEl.querySelector('.en').textContent = text;
+  scrollConvo(); lastInterim = text;
+  if (!me && !interimTimer) {
+    interimTimer = setTimeout(async () => {
+      interimTimer = null; const t = lastInterim, el = interimEl;
+      if (!t || !el) return; const ko = await translate(t);
+      if (el === interimEl && el.isConnected) el.querySelector('.ko').textContent = ko;
+    }, translator ? 400 : 1200);
+  }
+}
+function words(s) { return s.toLowerCase().replace(/[^a-z0-9' ]/g, ' ').split(/\s+/).filter(Boolean); }
+function similarToChosen(text) {
+  if (!chosenSuggestion) return false;
+  const a = new Set(words(chosenSuggestion)), b = words(text);
+  if (b.length < 2) return false;
+  const hit = b.filter(w => a.has(w)).length;
+  return hit / b.length >= 0.6;
+}
+async function addFinal(text, forcedWho) {
+  text = text.trim(); if (!text) return;
+  clearEmpty();
+  const who = forcedWho || ((isMe() || similarToChosen(text)) ? 'me' : 'friend');
+  const el = interimEl || makeLine(); interimEl = null; lastInterim = '';
+  el.classList.remove('interim'); el.classList.toggle('me', who === 'me');
+  if (!el.isConnected) captionsEl.appendChild(el);
+  const time = new Date().toLocaleTimeString('ko-KR', { hour:'2-digit', minute:'2-digit' });
+  el.querySelector('.who').textContent = (who === 'me' ? '나' : '친구') + ' · ' + time;
+  el.querySelector('.en').textContent = text;
+  const entry = { who, en: text, ko: '', time }; convo.push(entry); scrollConvo();
+  if (who === 'me') {
+    if (similarToChosen(text)) { chosenSuggestion = null; document.querySelectorAll('.card.chosen').forEach(c => c.classList.remove('chosen')); }
+    scheduleSuggestions(2500); // after I speak, suggest follow-ups if friend stays quiet
+  } else {
+    entry.ko = await translate(text); el.querySelector('.ko').textContent = entry.ko; scrollConvo();
+    scheduleSuggestions(1200);
+  }
+}
+
+// ---------- Speech recognition ----------
+function startRecog() {
+  recog = new SR(); recog.lang = $('#srcLang').value; recog.continuous = true; recog.interimResults = true;
+  recog.onresult = e => {
+    let interim = '';
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const r = e.results[i]; if (r.isFinal) addFinal(r[0].transcript); else interim += r[0].transcript;
+    }
+    if (interim) { showInterim(interim); if (sugTimer) { clearTimeout(sugTimer); sugTimer = null; pendingSug = true; } }
+  };
+  recog.onerror = e => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { setStatus('마이크 권한이 필요해요'); stop(); }
+    else if (e.error !== 'no-speech' && e.error !== 'aborted') setStatus('음성 인식 오류: ' + e.error, running);
+  };
+  recog.onend = () => { if (running) { try { recog.start(); } catch (_) { setTimeout(startRecog, 300); } } };
+  recog.start();
+}
+async function start() {
+  if (!SR) { alert('데스크톱 Chrome에서 열어주세요.'); return; }
+  running = true; startBtn.textContent = '중지'; startBtn.classList.replace('primary', 'stop');
+  await initTranslator(); startRecog();
+  setStatus('듣는 중', true);
+  if (!S.get().apiKey) setStatus('듣는 중 (API 키가 없어 대답 제안은 꺼짐)', true);
+}
+function stop() {
+  running = false; try { recog && recog.stop(); } catch (_) {}
+  startBtn.textContent = '시작'; startBtn.classList.replace('stop', 'primary'); setStatus('중지됨');
+}
+startBtn.onclick = () => running ? stop() : start();
+$('#srcLang').onchange = () => { if (running) { stop(); start(); } };
+
+// "Me speaking" control: hold Space or click to toggle
+const meBtn = $('#meBtn');
+function refreshMe() { meBtn.classList.toggle('active', isMe()); }
+meBtn.onclick = () => { meToggled = !meToggled; refreshMe(); };
+function keyTarget(e) { const t = e.target.tagName; return t === 'INPUT' || t === 'TEXTAREA' || t === 'SELECT'; }
+function onKeyDown(e) { if (e.code === 'Space' && !keyTarget(e)) { e.preventDefault(); if (!meHeld) { meHeld = true; refreshMe(); } } }
+function onKeyUp(e) { if (e.code === 'Space' && !keyTarget(e)) { e.preventDefault(); meHeld = false; refreshMe(); } }
+document.addEventListener('keydown', onKeyDown); document.addEventListener('keyup', onKeyUp);
+
+// ---------- AI suggestions ----------
+let pendingSug = false;
+function scheduleSuggestions(delay) {
+  pendingSug = false; clearTimeout(sugTimer);
+  sugTimer = setTimeout(() => { sugTimer = null; requestSuggestions(); }, delay);
+}
+
+function buildPrompt(extraAsk) {
+  const s = S.get();
+  const recent = convo.slice(-16).map(c => `${c.who === 'me' ? 'ME' : 'FRIEND'}: ${c.en}`).join('\n') || '(the conversation has not started yet)';
+  const style = s.style === 'polite' ? 'polite, professional' : 'casual and friendly, like close friends';
+  const level = s.level === 'natural' ? 'natural native-level spoken English' : 'simple, short spoken English that a Korean intermediate learner can read aloud easily (max ~25 words, 1-2 sentences, no rare idioms)';
+  const system = `You are a live conversation coach for a Korean speaker ("ME") talking in English on a Zoom call with an American friend ("FRIEND").
+Speech-to-text transcripts may contain recognition errors; infer the intended meaning.
+Background info about the meeting (written by ME, may be in Korean):
+"""
+${s.context || '(none provided)'}
+"""
+Write replies ME can read aloud right now. Tone: ${style}. Language: ${level}.
+Stay consistent with ME's position, goals and constraints in the background info. Move the conversation toward ME's goals when natural.
+Return ONLY valid JSON, no markdown:
+{"gist_ko":"<one short Korean sentence: what FRIEND just said / what's happening now>","suggestions":[{"type":"agree","en":"...","ko":"..."},{"type":"question","en":"...","ko":"..."},{"type":"disagree","en":"...","ko":"..."},{"type":"opinion","en":"...","ko":"..."}]}
+Types: agree = agree/build on it; question = a useful follow-up question; disagree = politely push back or raise a concern; opinion = share ME's view or steer to one of ME's goals. "ko" is the Korean meaning of "en".`;
+  let user = `Conversation so far (most recent last):\n${recent}\n\n`;
+  const last = convo[convo.length - 1];
+  if (extraAsk) user += `ME's special request for the next reply (Korean or English): "${extraAsk}". Make all 4 suggestions satisfy this request, still varying the type.`;
+  else if (!last) user += `Suggest good opening lines to start the meeting.`;
+  else if (last.who === 'me') user += `ME just spoke and FRIEND hasn't replied yet. Suggest natural follow-ups ME could add to keep the conversation going.`;
+  else user += `Suggest what ME could say next in reply to FRIEND.`;
+  return { system, user };
+}
+
+async function callLLM(system, user) {
+  const s = S.get(); const model = s.model || DEFAULT_MODELS[s.provider || 'anthropic'];
+  if (!s.apiKey) throw new Error('API 키가 없어요. "회의 정보 / 설정"에서 넣어주세요.');
+  if ((s.provider || 'anthropic') === 'anthropic') {
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': s.apiKey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+      body: JSON.stringify({ model, max_tokens: 900, system, messages: [{ role: 'user', content: user }] })
+    });
+    const d = await r.json(); if (!r.ok) throw new Error(d.error?.message || r.status);
+    return d.content.map(c => c.text || '').join('');
+  }
+  if (s.provider === 'openai') {
+    const r = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + s.apiKey },
+      body: JSON.stringify({ model, messages: [{ role: 'system', content: system }, { role: 'user', content: user }], response_format: { type: 'json_object' } })
+    });
+    const d = await r.json(); if (!r.ok) throw new Error(d.error?.message || r.status);
+    return d.choices[0].message.content;
+  }
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(s.apiKey)}`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: { responseMimeType: 'application/json' } })
+  });
+  const d = await r.json(); if (!r.ok) throw new Error(d.error?.message || r.status);
+  return d.candidates[0].content.parts.map(p => p.text || '').join('');
+}
+
+function parseJSON(t) {
+  try { return JSON.parse(t); } catch (_) {}
+  const m = t.match(/\{[\s\S]*\}/); if (m) return JSON.parse(m[0]);
+  throw new Error('AI 응답을 읽지 못했어요');
+}
+
+const TYPE_LABEL = { agree: '동의', question: '질문', disagree: '반대 / 우려', opinion: '내 의견' };
+function renderSuggestions(data) {
+  $('#gist').textContent = data.gist_ko ? '지금 상황: ' + data.gist_ko : '';
+  const box = $('#suggestions'); box.innerHTML = '';
+  (data.suggestions || []).forEach(sg => {
+    const c = document.createElement('div'); c.className = 'card';
+    const type = TYPE_LABEL[sg.type] ? sg.type : 'opinion';
+    c.innerHTML = `<span class="tag t-${type}">${TYPE_LABEL[type]}</span><div class="en"></div><div class="ko"></div>`;
+    c.querySelector('.en').textContent = sg.en; c.querySelector('.ko').textContent = sg.ko || '';
+    c.onclick = () => {
+      box.querySelectorAll('.card').forEach(x => x.classList.remove('chosen'));
+      c.classList.add('chosen'); chosenSuggestion = sg.en;
+    };
+    box.appendChild(c);
+  });
+}
+
+async function requestSuggestions(extraAsk) {
+  if (!S.get().apiKey) { $('#gist').textContent = 'API 키를 넣으면 여기에 추천 대답이 나와요.'; return; }
+  const id = ++sugReqId; $('#sugSpin').innerHTML = '<span class="spinner"></span>';
+  try {
+    const { system, user } = buildPrompt(extraAsk);
+    const data = parseJSON(await callLLM(system, user));
+    if (id === sugReqId) renderSuggestions(data);
+  } catch (e) {
+    if (id === sugReqId) $('#gist').textContent = '제안 오류: ' + e.message;
+  } finally { if (id === sugReqId) $('#sugSpin').innerHTML = ''; }
+}
+$('#regenBtn').onclick = () => requestSuggestions();
+$('#askBtn').onclick = () => { const v = $('#askInput').value.trim(); requestSuggestions(v || undefined); };
+$('#askInput').addEventListener('keydown', e => { if (e.key === 'Enter') $('#askBtn').click(); });
+
+// ---------- Tools ----------
+function applyFont() { document.documentElement.style.setProperty('--fs', fontSize + 'px'); pipWin?.document.documentElement.style.setProperty('--fs', fontSize + 'px'); }
+$('#bigger').onclick = () => { fontSize = Math.min(40, fontSize + 2); applyFont(); };
+$('#smaller').onclick = () => { fontSize = Math.max(12, fontSize - 2); applyFont(); };
+$('#saveBtn').onclick = () => {
+  const txt = convo.map(c => `[${c.time}] ${c.who === 'me' ? '나' : '친구'}: ${c.en}${c.ko ? '\n        → ' + c.ko : ''}`).join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([txt], { type: 'text/plain' }));
+  a.download = `회의기록_${new Date().toISOString().slice(0, 10)}.txt`; a.click();
+};
+$('#clearBtn').onclick = () => { convo.length = 0; interimEl = null; captionsEl.innerHTML = ''; $('#suggestions').innerHTML = ''; $('#gist').textContent = ''; };
+
+// ---------- Floating window ----------
+$('#pipBtn').onclick = async () => {
+  if (!('documentPictureInPicture' in window)) { alert('떠 있는 창은 최신 데스크톱 Chrome에서만 지원돼요.'); return; }
+  pipWin = await documentPictureInPicture.requestWindow({ width: 560, height: 640 });
+  [...document.styleSheets].forEach(ss => { try { const st = document.createElement('style'); st.textContent = [...ss.cssRules].map(r => r.cssText).join(''); pipWin.document.head.appendChild(st); } catch (_) {} });
+  const main = $('#main');
+  main.style.gridTemplateColumns = '1fr'; main.style.gridTemplateRows = '40% 60%';
+  pipWin.document.body.appendChild(main); applyFont();
+  pipWin.document.addEventListener('keydown', onKeyDown); pipWin.document.addEventListener('keyup', onKeyUp);
+  pipWin.addEventListener('pagehide', () => { main.style.gridTemplateColumns = ''; main.style.gridTemplateRows = ''; document.body.appendChild(main); pipWin = null; });
+};
+</script>
+</body>
+</html>
