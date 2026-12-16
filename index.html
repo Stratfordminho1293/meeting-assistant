@@ -21,6 +21,31 @@
 
   #setup { padding:14px; background:#13161c; border-bottom:1px solid var(--line); display:grid; grid-template-columns: 1fr 340px; gap:14px; }
   #setup.hidden { display:none; }
+  #setup { max-height:70vh; overflow-y:auto; }
+  .box { background:#171a21; border:1px solid var(--line); border-radius:10px; padding:12px; margin-bottom:12px; }
+  .box h3 { margin:0 0 8px; font-size:15px; }
+  .hint { font-size:12px; color:var(--muted); font-weight:400; }
+  #setup textarea.small { height:90px; }
+  .row { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+  .row > * { margin-bottom:0 !important; }
+  #setup .row select { width:auto; flex:1; min-width:160px; }
+  #setup .row input { width:auto; flex:1; }
+  .person { display:flex; align-items:flex-start; gap:8px; padding:8px; border-radius:8px; background:#0c0e12; margin-bottom:6px; }
+  .person input[type=checkbox] { width:18px !important; height:18px; margin:2px 0 0 !important; flex:none; cursor:pointer; }
+  .person .pinfo { flex:1; min-width:0; }
+  .person .pname { font-weight:600; }
+  .person .pnotes { font-size:12px; color:var(--muted); white-space:pre-wrap; max-height:3.2em; overflow:hidden; }
+  .person button { padding:3px 8px; font-size:12px; }
+  #personEditor { background:#0c0e12; border:1px solid var(--accent); border-radius:8px; padding:10px; margin-top:6px; }
+  #partInfo { color:var(--text); }
+  .modal { position:fixed; inset:0; background:rgba(0,0,0,.6); display:flex; align-items:center; justify-content:center; z-index:10; }
+  .modal.hidden { display:none; }
+  .modalBox { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px; width:min(760px, 94vw); max-height:92vh; overflow-y:auto; }
+  .modalBox h3 { margin:0 0 10px; }
+  .modalBox input, .modalBox textarea { width:100%; background:#0c0e12; border:1px solid #2c3140; border-radius:8px; padding:8px; margin-bottom:8px; }
+  .modalBox textarea { height:340px; line-height:1.5; resize:vertical; }
+  .modalBox label { font-size:13px; color:var(--muted); display:block; margin-bottom:4px; }
+  #sumStatus { font-size:13px; color:var(--ko); margin-bottom:8px; min-height:18px; }
   #setup label { display:block; font-size:13px; color:var(--muted); margin:0 0 4px; }
   #setup textarea { width:100%; height:150px; background:#0c0e12; border:1px solid #2c3140; border-radius:8px; padding:10px; resize:vertical; line-height:1.5; }
   #setup input, #setup select { width:100%; background:#0c0e12; border:1px solid #2c3140; border-radius:8px; padding:8px; margin-bottom:8px; }
@@ -73,6 +98,7 @@
   <button id="pipBtn" title="Zoom 위에 떠 있는 창으로 보기">떠 있는 창</button>
   <button id="smaller">가-</button>
   <button id="bigger">가+</button>
+  <button id="summaryBtn" class="primary">요약 메일</button>
   <button id="saveBtn">기록 저장</button>
   <button id="clearBtn">지우기</button>
   <span id="status">대기 중</span>
@@ -80,39 +106,91 @@
 
 <section id="setup">
   <div>
-    <label>회의 정보 (한국어로 써도 돼요): 주제, 내 입장, 꼭 말하고 싶은 것, 피하고 싶은 것, 친구에 대한 정보 등</label>
-    <textarea id="context" placeholder="예) 친구 Mike와 내년 봄 공동 창업 아이디어(반려동물 사진 앱)에 대해 이야기함.&#10;내 입장: 아이디어는 좋지만 초기 투자금은 최대 1만 달러까지만 가능.&#10;물어보고 싶은 것: Mike가 일주일에 몇 시간 쓸 수 있는지, 마케팅 계획.&#10;말투: 친한 친구 사이, 편하게."></textarea>
-    <label style="margin-top:8px">대답 스타일</label>
-    <select id="style">
-      <option value="casual">친구끼리 편한 말투</option>
-      <option value="polite">정중한 비즈니스 말투</option>
-    </select>
-    <label>영어 난이도</label>
-    <select id="level">
-      <option value="easy">쉽고 짧게 (읽기 편하게)</option>
-      <option value="natural">자연스러운 원어민 수준</option>
-    </select>
+    <div class="box">
+      <h3>1. 내 기본 정보 <span class="hint">한 번만 써 두면 모든 회의에 쓰여요</span></h3>
+      <textarea id="profile" class="small" placeholder="예) 저는 ○○교회에서 일하는 목사입니다. 영어는 중급이고, 천천히 쉬운 표현을 좋아해요.&#10;내 업무: 미국 협력 교회와 선교 프로그램을 함께 운영.&#10;항상 지키고 싶은 것: 예의 바르게, 확답이 어려운 건 '확인해 보겠다'고 말하기."></textarea>
+    </div>
+    <div class="box">
+      <h3>2. 사람 목록 <span class="hint">체크한 사람이 이번 회의 참석자예요</span></h3>
+      <div id="peopleList"></div>
+      <button id="addPerson">+ 사람 추가</button>
+      <div id="personEditor" hidden>
+        <label>이름</label>
+        <input id="pName" placeholder="예) Mike">
+        <label>이 사람에 대한 메모 (관계, 역할, 성격, 지난번 이야기 등)</label>
+        <textarea id="pNotes" class="small" placeholder="예) 미국 협력 교회 담당 목사. 오랜 친구라 편하게 대화. 일정 이야기를 자주 함."></textarea>
+        <div class="row"><button id="pSave" class="primary">저장</button><button id="pCancel">취소</button></div>
+      </div>
+    </div>
+    <div class="box">
+      <h3>3. 이번 회의 <span class="hint">이번 회의만의 주제, 목표, 꼭 물어볼 것</span></h3>
+      <textarea id="topic" placeholder="예) 내년 여름 단기 선교 일정 논의.&#10;내 입장: 7월 둘째 주가 가장 좋음. 예산은 1인당 1,500달러 이하.&#10;꼭 물어볼 것: 숙소, 통역 지원 가능 여부."></textarea>
+      <div class="row" style="margin-top:8px">
+        <select id="savedMeetings"><option value="">저장된 회의 불러오기...</option></select>
+        <button id="loadMeeting">불러오기</button>
+        <button id="delMeeting">삭제</button>
+      </div>
+      <div class="row" style="margin-top:6px">
+        <button id="saveMeeting">이번 회의 정보 저장해 두기</button>
+        <button id="newMeeting">새 회의 (주제·참석자 비우기)</button>
+      </div>
+    </div>
   </div>
   <div>
-    <label>AI 서비스</label>
-    <select id="provider">
-      <option value="anthropic">Claude (Anthropic)</option>
-      <option value="openai">ChatGPT (OpenAI)</option>
-      <option value="gemini">Gemini (Google)</option>
-    </select>
-    <label>모델 이름</label>
-    <input id="model" placeholder="">
-    <label>API 키</label>
-    <input id="apiKey" type="password" placeholder="여기에 붙여넣기" autocomplete="off">
-    <div class="note">키와 회의 정보는 이 컴퓨터의 브라우저에만 저장되고, 선택한 AI 서비스로만 전송돼요.<br>
-      키 발급: console.anthropic.com / platform.openai.com / aistudio.google.com</div>
-    <button id="saveSetup" class="primary" style="margin-top:10px;width:100%">저장하고 닫기</button>
+    <div class="box">
+      <h3>AI 설정</h3>
+      <label>AI 서비스</label>
+      <select id="provider">
+        <option value="anthropic">Claude (Anthropic)</option>
+        <option value="openai">ChatGPT (OpenAI)</option>
+        <option value="gemini">Gemini (Google)</option>
+      </select>
+      <label>모델 이름</label>
+      <input id="model" placeholder="">
+      <label>API 키</label>
+      <input id="apiKey" type="text" placeholder="여기에 붙여넣기" autocomplete="off" spellcheck="false" data-1p-ignore data-lpignore="true" style="-webkit-text-security:disc">
+      <label>대답 스타일</label>
+      <select id="style">
+        <option value="casual">친구끼리 편한 말투</option>
+        <option value="polite">정중한 비즈니스 말투</option>
+      </select>
+      <label>영어 난이도</label>
+      <select id="level">
+        <option value="easy">쉽고 짧게 (읽기 편하게)</option>
+        <option value="natural">자연스러운 원어민 수준</option>
+      </select>
+      <label>요약 받을 내 이메일</label>
+      <input id="email" type="email" placeholder="example@gmail.com" autocomplete="off">
+      <div class="note">모든 정보는 이 컴퓨터의 Chrome에만 저장되고, 선택한 AI 서비스로만 전송돼요.</div>
+    </div>
+    <button id="saveSetup" class="primary" style="width:100%">저장하고 닫기</button>
   </div>
 </section>
 
+<div id="sumModal" class="modal hidden">
+  <div class="modalBox">
+    <h3>회의 요약 메일</h3>
+    <div id="sumStatus"></div>
+    <label>받는 사람</label>
+    <input id="sumTo" type="email" placeholder="내 이메일 주소" autocomplete="off">
+    <label>제목</label>
+    <input id="sumSubject">
+    <label>내용 (고쳐도 돼요)</label>
+    <textarea id="sumBody"></textarea>
+    <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="sumIncludeLog" style="width:auto;margin:0"> 전체 대화 기록(영어+번역)도 메일에 넣기</label>
+    <div class="row" style="margin-top:8px">
+      <button id="gmailBtn" class="primary">Gmail로 보내기</button>
+      <button id="mailtoBtn">다른 메일 앱으로</button>
+      <button id="copySum">복사</button>
+      <button id="notesBtn" title="참석자 메모에 이번 회의 요점을 붙여 두면 다음 회의 때 AI가 기억해요">참석자 메모에 추가</button>
+      <button id="closeSum" style="margin-left:auto">닫기</button>
+    </div>
+  </div>
+</div>
+
 <div id="main">
   <div id="convoWrap">
-    <div class="paneTitle">대화 (친구 말 + 한국어 번역)</div>
+    <div class="paneTitle">대화 (상대 말 + 한국어 번역) <span id="partInfo"></span></div>
     <div id="captions"><div class="empty">1) <b>회의 정보 / 설정</b>에 회의 내용과 API 키를 넣고<br>2) Zoom 소리를 스피커로 틀어 둔 뒤<br>3) <b>시작</b>을 누르세요.<br><br>내가 말할 때는 <kbd>Space</kbd>를 누르고 있거나, 제안 카드를 클릭한 뒤 그대로 읽으면 '나'로 기록돼요.</div></div>
   </div>
   <div id="suggestWrap">
@@ -141,24 +219,105 @@ const isMe = () => meHeld || meToggled;
 
 // ---------- Settings ----------
 const S = {
+  get() { return JSON.parse(localStorage.getItem('meetingAssistant') || '{}'); },
+  set(patch) { const d = { ...S.get(), ...patch }; localStorage.setItem('meetingAssistant', JSON.stringify(d)); return d; },
   load() {
-    const d = JSON.parse(localStorage.getItem('meetingAssistant') || '{}');
-    $('#context').value = d.context || '';
+    const d = S.get();
+    if (d.model === 'gemini-2.5-flash') d.model = DEFAULT_MODELS.gemini;
+    if (d.context && !d.topic && !d.profile) { d.topic = d.context; }
+    delete d.context;
+    d.people = d.people || []; d.participants = d.participants || []; d.saved = d.saved || [];
+    localStorage.setItem('meetingAssistant', JSON.stringify(d));
+    $('#profile').value = d.profile || '';
+    $('#topic').value = d.topic || '';
     $('#provider').value = d.provider || 'anthropic';
-    if (d.model === 'gemini-2.5-flash') { d.model = DEFAULT_MODELS.gemini; localStorage.setItem('meetingAssistant', JSON.stringify(d)); }
     $('#model').value = d.model || DEFAULT_MODELS[$('#provider').value];
     $('#apiKey').value = d.apiKey || '';
     $('#style').value = d.style || 'casual';
     $('#level').value = d.level || 'easy';
-    if (d.apiKey && d.context) $('#setup').classList.add('hidden');
+    $('#email').value = d.email || '';
+    renderPeople(); renderSaved();
+    if (d.apiKey && (d.profile || d.topic || d.participants.length)) $('#setup').classList.add('hidden');
   },
   save() {
-    localStorage.setItem('meetingAssistant', JSON.stringify({
-      context: $('#context').value, provider: $('#provider').value, model: $('#model').value.trim(),
-      apiKey: $('#apiKey').value.trim(), style: $('#style').value, level: $('#level').value }));
-  },
-  get() { return JSON.parse(localStorage.getItem('meetingAssistant') || '{}'); }
+    S.set({ profile: $('#profile').value, topic: $('#topic').value, provider: $('#provider').value, model: $('#model').value.trim(),
+      apiKey: $('#apiKey').value.trim(), style: $('#style').value, level: $('#level').value, email: $('#email').value.trim() });
+    renderPartInfo();
+  }
 };
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+let editingPerson = null;
+function renderPartInfo() {
+  const d = S.get(); const names = (d.people || []).filter(p => (d.participants || []).includes(p.id)).map(p => p.name);
+  $('#partInfo').textContent = names.length ? '· 참석자: ' + names.join(', ') : '';
+}
+function renderPeople() {
+  const d = S.get(), box = $('#peopleList'); box.innerHTML = '';
+  if (!d.people.length) box.innerHTML = '<div class="hint" style="margin-bottom:8px">아직 등록된 사람이 없어요. 자주 만나는 사람을 추가해 두세요.</div>';
+  d.people.forEach(p => {
+    const row = document.createElement('div'); row.className = 'person';
+    row.innerHTML = `<input type="checkbox" ${d.participants.includes(p.id) ? 'checked' : ''} title="이번 회의 참석"><div class="pinfo"><div class="pname">${esc(p.name)}</div><div class="pnotes">${esc(p.notes || '')}</div></div><button class="ed">수정</button><button class="del">삭제</button>`;
+    row.querySelector('input').onchange = e => {
+      const cur = S.get(); let parts = cur.participants.filter(x => x !== p.id); if (e.target.checked) parts.push(p.id);
+      S.set({ participants: parts }); renderPartInfo();
+    };
+    row.querySelector('.ed').onclick = () => openPersonEditor(p);
+    row.querySelector('.del').onclick = () => {
+      if (!confirm(`${p.name}을(를) 목록에서 삭제할까요?`)) return;
+      const cur = S.get(); S.set({ people: cur.people.filter(x => x.id !== p.id), participants: cur.participants.filter(x => x !== p.id) }); renderPeople();
+    };
+    box.appendChild(row);
+  });
+  renderPartInfo();
+}
+function openPersonEditor(p) {
+  editingPerson = p ? p.id : null;
+  $('#pName').value = p ? p.name : ''; $('#pNotes').value = p ? (p.notes || '') : '';
+  $('#personEditor').hidden = false; $('#pName').focus();
+}
+$('#addPerson').onclick = () => openPersonEditor(null);
+$('#pCancel').onclick = () => { $('#personEditor').hidden = true; };
+$('#pSave').onclick = () => {
+  const name = $('#pName').value.trim(); if (!name) { $('#pName').focus(); return; }
+  const cur = S.get();
+  if (editingPerson) cur.people = cur.people.map(x => x.id === editingPerson ? { ...x, name, notes: $('#pNotes').value } : x);
+  else { const id = Date.now().toString(36); cur.people.push({ id, name, notes: $('#pNotes').value }); cur.participants.push(id); }
+  S.set({ people: cur.people, participants: cur.participants });
+  $('#personEditor').hidden = true; renderPeople();
+};
+function renderSaved() {
+  const sel = $('#savedMeetings'), d = S.get();
+  sel.innerHTML = '<option value="">저장된 회의 불러오기...</option>' + d.saved.map((m, i) => `<option value="${i}">${esc(m.name)} (${esc(m.date)})</option>`).join('');
+}
+$('#saveMeeting').onclick = () => {
+  const topic = $('#topic').value.trim(); const d = S.get();
+  const name = prompt('이 회의 정보를 어떤 이름으로 저장할까요?', (topic.split('\n')[0] || '회의').slice(0, 30)); if (!name) return;
+  const saved = d.saved.filter(m => m.name !== name);
+  saved.unshift({ name, topic: $('#topic').value, participants: d.participants, date: new Date().toLocaleDateString('ko-KR') });
+  S.set({ saved, topic: $('#topic').value }); renderSaved(); setStatus('회의 정보 저장됨', running);
+};
+$('#loadMeeting').onclick = () => {
+  const i = $('#savedMeetings').value; if (i === '') return; const m = S.get().saved[+i];
+  $('#topic').value = m.topic; const ids = S.get().people.map(p => p.id);
+  S.set({ topic: m.topic, participants: (m.participants || []).filter(x => ids.includes(x)) }); renderPeople();
+};
+$('#delMeeting').onclick = () => {
+  const i = $('#savedMeetings').value; if (i === '') return; const d = S.get();
+  if (!confirm(`'${d.saved[+i].name}' 회의 정보를 삭제할까요?`)) return;
+  d.saved.splice(+i, 1); S.set({ saved: d.saved }); renderSaved();
+};
+$('#newMeeting').onclick = () => {
+  if (!confirm('이번 회의 주제와 참석자 체크를 비울까요? (내 기본 정보와 사람 목록은 그대로 있어요)')) return;
+  $('#topic').value = ''; S.set({ topic: '', participants: [] }); renderPeople();
+};
+function composeContext(s) {
+  const parts = [];
+  if (s.profile && s.profile.trim()) parts.push('[About ME]\n' + s.profile.trim());
+  const ppl = (s.people || []).filter(p => (s.participants || []).includes(p.id));
+  if (ppl.length) parts.push('[Other participants in this meeting]\n' + ppl.map(p => `- ${p.name}${p.notes ? ': ' + p.notes.trim() : ''}`).join('\n'));
+  if (s.topic && s.topic.trim()) parts.push('[This meeting]\n' + s.topic.trim());
+  return parts.join('\n\n') || '(none provided)';
+}
 $('#provider').onchange = () => { $('#model').value = DEFAULT_MODELS[$('#provider').value]; };
 $('#setupBtn').onclick = () => $('#setup').classList.toggle('hidden');
 $('#saveSetup').onclick = () => { S.save(); $('#setup').classList.add('hidden'); setStatus('설정 저장됨', running); };
@@ -203,7 +362,7 @@ function showInterim(text) {
   if (!interimEl) { interimEl = makeLine('interim'); captionsEl.appendChild(interimEl); }
   const me = isMe() || similarToChosen(text);
   interimEl.classList.toggle('me', me);
-  interimEl.querySelector('.who').textContent = me ? '나' : '친구';
+  interimEl.querySelector('.who').textContent = me ? '나' : '상대';
   interimEl.querySelector('.en').textContent = text;
   scrollConvo(); lastInterim = text;
   if (!me && !interimTimer) {
@@ -230,7 +389,7 @@ async function addFinal(text, forcedWho) {
   el.classList.remove('interim'); el.classList.toggle('me', who === 'me');
   if (!el.isConnected) captionsEl.appendChild(el);
   const time = new Date().toLocaleTimeString('ko-KR', { hour:'2-digit', minute:'2-digit' });
-  el.querySelector('.who').textContent = (who === 'me' ? '나' : '친구') + ' · ' + time;
+  el.querySelector('.who').textContent = (who === 'me' ? '나' : '상대') + ' · ' + time;
   el.querySelector('.en').textContent = text;
   const entry = { id: convo.length, who, en: text, ko: '', time, el, refined: false }; convo.push(entry); scrollConvo();
   if (who === 'me') {
@@ -294,11 +453,11 @@ function buildPrompt(extraAsk) {
   const recent = convo.slice(-16).map(c => `#${c.id} ${c.who === 'me' ? 'ME' : 'FRIEND'}: ${c.en}`).join('\n') || '(the conversation has not started yet)';
   const style = s.style === 'polite' ? 'polite, professional' : 'casual and friendly, like close friends';
   const level = s.level === 'natural' ? 'natural native-level spoken English' : 'simple, short spoken English that a Korean intermediate learner can read aloud easily (max ~25 words, 1-2 sentences, no rare idioms)';
-  const system = `You are a live conversation coach for a Korean speaker ("ME") talking in English on a Zoom call with an American friend ("FRIEND").
+  const system = `You are a live conversation coach for a Korean speaker ("ME") talking in English on a Zoom call with one or more English speakers (all shown as "FRIEND" in the transcript; the app cannot tell them apart, so use context to guess who is speaking).
 Speech-to-text transcripts may contain recognition errors; infer the intended meaning.
 Background info about the meeting (written by ME, may be in Korean):
 """
-${s.context || '(none provided)'}
+${composeContext(s)}
 """
 Write replies ME can read aloud right now. Tone: ${style}. Language: ${level}.
 Stay consistent with ME's position, goals and constraints in the background info. Move the conversation toward ME's goals when natural.
@@ -317,14 +476,14 @@ Types: agree = agree/build on it; question = a useful follow-up question; disagr
   return { system, user };
 }
 
-async function callLLM(system, user) {
+async function callLLM(system, user, opts = {}) {
   const s = S.get(); const model = s.model || DEFAULT_MODELS[s.provider || 'anthropic'];
   if (!s.apiKey) throw new Error('API 키가 없어요. "회의 정보 / 설정"에서 넣어주세요.');
   if ((s.provider || 'anthropic') === 'anthropic') {
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-api-key': s.apiKey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-      body: JSON.stringify({ model, max_tokens: 900, system, messages: [{ role: 'user', content: user }] })
+      body: JSON.stringify({ model, max_tokens: opts.maxTokens || 900, system, messages: [{ role: 'user', content: user }] })
     });
     const d = await r.json(); if (!r.ok) throw new Error(d.error?.message || r.status);
     return d.content.map(c => c.text || '').join('');
@@ -348,7 +507,7 @@ async function callLLM(system, user) {
     if (m && m[1] !== model && !callLLM._retried) {
       const cur = S.get(); cur.model = m[1]; localStorage.setItem('meetingAssistant', JSON.stringify(cur));
       $('#model').value = m[1]; callLLM._retried = true;
-      try { return await callLLM(system, user); } finally { callLLM._retried = false; }
+      try { return await callLLM(system, user, opts); } finally { callLLM._retried = false; }
     }
     throw new Error(msg);
   }
@@ -410,13 +569,87 @@ $('#askInput').addEventListener('keydown', e => { if (e.key === 'Enter') $('#ask
 function applyFont() { document.documentElement.style.setProperty('--fs', fontSize + 'px'); pipWin?.document.documentElement.style.setProperty('--fs', fontSize + 'px'); }
 $('#bigger').onclick = () => { fontSize = Math.min(40, fontSize + 2); applyFont(); };
 $('#smaller').onclick = () => { fontSize = Math.max(12, fontSize - 2); applyFont(); };
+const transcriptText = () => convo.map(c => `[${c.time}] ${c.who === 'me' ? '나' : '상대'}: ${c.en}${c.ko ? '\n        → ' + c.ko : ''}`).join('\n');
 $('#saveBtn').onclick = () => {
-  const txt = convo.map(c => `[${c.time}] ${c.who === 'me' ? '나' : '친구'}: ${c.en}${c.ko ? '\n        → ' + c.ko : ''}`).join('\n');
+  const txt = transcriptText();
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([txt], { type: 'text/plain' }));
   a.download = `회의기록_${new Date().toISOString().slice(0, 10)}.txt`; a.click();
 };
 $('#clearBtn').onclick = () => { convo.length = 0; interimEl = null; captionsEl.innerHTML = ''; $('#suggestions').innerHTML = ''; $('#gist').textContent = ''; };
+
+
+// ---------- Meeting summary + email ----------
+let lastPersonNotes = [];
+const today = () => new Date().toLocaleDateString('ko-KR');
+async function openSummary() {
+  const d = S.get();
+  $('#sumModal').classList.remove('hidden');
+  $('#sumTo').value = d.email || '';
+  lastPersonNotes = [];
+  if (!convo.length) { $('#sumStatus').textContent = '아직 대화 기록이 없어요. 회의가 끝난 뒤 눌러 주세요.'; $('#sumSubject').value = ''; $('#sumBody').value = ''; return; }
+  $('#sumSubject').value = `[회의 요약] ${today()}`;
+  if (!d.apiKey) {
+    $('#sumStatus').textContent = 'API 키가 없어서 요약 대신 전체 대화 기록을 넣었어요.';
+    $('#sumBody').value = transcriptText(); return;
+  }
+  $('#sumStatus').innerHTML = '<span class="spinner"></span> 요약하는 중...'; $('#sumBody').value = '';
+  const ppl = (d.people || []).filter(p => (d.participants || []).includes(p.id)).map(p => p.name);
+  const system = `You summarize a Zoom meeting for a Korean user ("ME"). Other speakers are all labeled FRIEND (participants: ${ppl.join(', ') || 'unknown'}); infer who said what when possible.
+Speech-to-text may contain errors; infer the meaning. Background info:
+"""
+${composeContext(d)}
+"""
+Return ONLY valid JSON: {"subject":"<short Korean email subject>","summary":"<Korean plain text, use these sections with line breaks: ■ 한 줄 요약 / ■ 주요 내용 (bullets with '- ') / ■ 결정된 것 / ■ 할 일 (누가, 언제) / ■ 다음에 이어서 이야기할 것. Write '없음' for empty sections.>","person_notes":[{"name":"<participant name from the list>","note":"<one short Korean line worth remembering about this person for the next meeting>"}]}`;
+  const log = convo.slice(-400).map(c => `${c.who === 'me' ? 'ME' : 'FRIEND'}: ${c.en}`).join('\n').slice(-60000);
+  try {
+    const data = parseJSON(await callLLM(system, 'Meeting transcript:\n' + log, { maxTokens: 2500 }));
+    $('#sumSubject').value = `[회의 요약] ${today()} ${data.subject || ''}`.trim();
+    $('#sumBody').value = data.summary || '';
+    lastPersonNotes = data.person_notes || [];
+    $('#sumStatus').textContent = '요약이 준비됐어요. 확인하고 보내세요.';
+  } catch (e) {
+    $('#sumStatus').textContent = '요약 오류: ' + e.message + ' (대신 전체 기록을 넣었어요)';
+    $('#sumBody').value = transcriptText();
+  }
+}
+function mailBody() {
+  let b = $('#sumBody').value;
+  if ($('#sumIncludeLog').checked) b += '\n\n────────\n전체 대화 기록\n────────\n' + transcriptText();
+  return b;
+}
+function rememberEmail() { const to = $('#sumTo').value.trim(); if (to) S.set({ email: to }); $('#email').value = to; return to; }
+$('#summaryBtn').onclick = openSummary;
+$('#closeSum').onclick = () => $('#sumModal').classList.add('hidden');
+$('#copySum').onclick = async () => { await navigator.clipboard.writeText($('#sumSubject').value + '\n\n' + mailBody()); $('#sumStatus').textContent = '복사했어요.'; };
+$('#gmailBtn').onclick = async () => {
+  const to = rememberEmail(), su = $('#sumSubject').value, body = mailBody();
+  let url = 'https://mail.google.com/mail/?view=cm&fs=1&to=' + encodeURIComponent(to) + '&su=' + encodeURIComponent(su) + '&body=' + encodeURIComponent(body);
+  if (url.length > 7500) {
+    await navigator.clipboard.writeText(body);
+    url = 'https://mail.google.com/mail/?view=cm&fs=1&to=' + encodeURIComponent(to) + '&su=' + encodeURIComponent(su) + '&body=' + encodeURIComponent('(내용이 길어서 복사해 두었어요. 여기에 Cmd+V로 붙여넣으세요)');
+    $('#sumStatus').textContent = '내용이 길어서 복사해 두었어요. Gmail 창 본문에 Cmd+V로 붙여넣으세요.';
+  }
+  window.open(url, '_blank');
+};
+$('#mailtoBtn').onclick = () => {
+  const to = rememberEmail();
+  location.href = 'mailto:' + encodeURIComponent(to) + '?subject=' + encodeURIComponent($('#sumSubject').value) + '&body=' + encodeURIComponent(mailBody().slice(0, 1800));
+};
+$('#notesBtn').onclick = () => {
+  const d = S.get(); const ppl = d.people.filter(p => d.participants.includes(p.id));
+  if (!ppl.length) { $('#sumStatus').textContent = '체크된 참석자가 없어요. 설정의 사람 목록에서 참석자를 체크해 주세요.'; return; }
+  const oneLine = ($('#sumBody').value.split('\n').find(l => l.trim() && !l.includes('■')) || '').trim().slice(0, 150);
+  let n = 0;
+  d.people = d.people.map(p => {
+    if (!d.participants.includes(p.id)) return p;
+    const pn = lastPersonNotes.find(x => { const a = (x.name || '').toLowerCase(), b = p.name.toLowerCase(); return a && (a.includes(b) || b.includes(a)); });
+    const note = (pn && pn.note) || oneLine; if (!note) return p; n++;
+    return { ...p, notes: ((p.notes || '').trim() + `\n[${today()} 회의] ${note}`).trim() };
+  });
+  S.set({ people: d.people }); renderPeople();
+  $('#sumStatus').textContent = n ? `${n}명의 메모에 이번 회의 내용을 붙여 두었어요. 다음 회의 때 AI가 참고해요.` : '붙일 내용이 없었어요.';
+};
 
 // ---------- Floating window ----------
 $('#pipBtn').onclick = async () => {
