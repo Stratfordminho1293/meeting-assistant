@@ -38,6 +38,7 @@
   .ko { color:var(--ko); font-weight:600; margin-top:3px; }
   .line.me .ko { display:none; }
   .interim .en, .interim .ko { opacity:.6; }
+  .line.refined .ko::after { content:' ✓'; font-size:12px; color:#3ddc84; font-weight:400; }
   .empty { color:var(--muted); font-size:15px; line-height:1.6; }
 
   #gist { font-size:15px; color:var(--ko); margin-bottom:10px; min-height:20px; }
@@ -210,7 +211,7 @@ function showInterim(text) {
       interimTimer = null; const t = lastInterim, el = interimEl;
       if (!t || !el) return; const ko = await translate(t);
       if (el === interimEl && el.isConnected) el.querySelector('.ko').textContent = ko;
-    }, translator ? 400 : 1200);
+    }, translator ? 250 : 500);
   }
 }
 function words(s) { return s.toLowerCase().replace(/[^a-z0-9' ]/g, ' ').split(/\s+/).filter(Boolean); }
@@ -231,13 +232,13 @@ async function addFinal(text, forcedWho) {
   const time = new Date().toLocaleTimeString('ko-KR', { hour:'2-digit', minute:'2-digit' });
   el.querySelector('.who').textContent = (who === 'me' ? '나' : '친구') + ' · ' + time;
   el.querySelector('.en').textContent = text;
-  const entry = { who, en: text, ko: '', time }; convo.push(entry); scrollConvo();
+  const entry = { id: convo.length, who, en: text, ko: '', time, el, refined: false }; convo.push(entry); scrollConvo();
   if (who === 'me') {
     if (similarToChosen(text)) { chosenSuggestion = null; document.querySelectorAll('.card.chosen').forEach(c => c.classList.remove('chosen')); }
     scheduleSuggestions(2500); // after I speak, suggest follow-ups if friend stays quiet
   } else {
     entry.ko = await translate(text); el.querySelector('.ko').textContent = entry.ko; scrollConvo();
-    scheduleSuggestions(1200);
+    scheduleSuggestions(700);
   }
 }
 
@@ -290,7 +291,7 @@ function scheduleSuggestions(delay) {
 
 function buildPrompt(extraAsk) {
   const s = S.get();
-  const recent = convo.slice(-16).map(c => `${c.who === 'me' ? 'ME' : 'FRIEND'}: ${c.en}`).join('\n') || '(the conversation has not started yet)';
+  const recent = convo.slice(-16).map(c => `#${c.id} ${c.who === 'me' ? 'ME' : 'FRIEND'}: ${c.en}`).join('\n') || '(the conversation has not started yet)';
   const style = s.style === 'polite' ? 'polite, professional' : 'casual and friendly, like close friends';
   const level = s.level === 'natural' ? 'natural native-level spoken English' : 'simple, short spoken English that a Korean intermediate learner can read aloud easily (max ~25 words, 1-2 sentences, no rare idioms)';
   const system = `You are a live conversation coach for a Korean speaker ("ME") talking in English on a Zoom call with an American friend ("FRIEND").
@@ -302,9 +303,12 @@ ${s.context || '(none provided)'}
 Write replies ME can read aloud right now. Tone: ${style}. Language: ${level}.
 Stay consistent with ME's position, goals and constraints in the background info. Move the conversation toward ME's goals when natural.
 Return ONLY valid JSON, no markdown:
-{"gist_ko":"<one short Korean sentence: what FRIEND just said / what's happening now>","suggestions":[{"type":"agree","en":"...","ko":"..."},{"type":"question","en":"...","ko":"..."},{"type":"disagree","en":"...","ko":"..."},{"type":"opinion","en":"...","ko":"..."}]}
-Types: agree = agree/build on it; question = a useful follow-up question; disagree = politely push back or raise a concern; opinion = share ME's view or steer to one of ME's goals. "ko" is the Korean meaning of "en".`;
+{"translations":[{"id":<line number>,"en_fixed":"<FRIEND's line with speech-recognition errors fixed and punctuation added>","ko":"<natural Korean translation>"}],"gist_ko":"<one short Korean sentence: what FRIEND just said / what's happening now>","suggestions":[{"type":"agree","en":"...","ko":"..."},{"type":"question","en":"...","ko":"..."},{"type":"disagree","en":"...","ko":"..."},{"type":"opinion","en":"...","ko":"..."}]}
+Types: agree = agree/build on it; question = a useful follow-up question; disagree = politely push back or raise a concern; opinion = share ME's view or steer to one of ME's goals. "ko" is the Korean meaning of "en".
+"translations": translate ONLY the FRIEND lines listed as needing translation. Use the conversation flow and background info to get the real meaning (e.g. "cool" as a reply = "좋아", not "시원한"; short fragments may continue the previous line). Natural spoken Korean that matches the relationship (casual = 반말/편한 말투 is OK for friends' casual talk, otherwise 존댓말). Keep it concise.`;
   let user = `Conversation so far (most recent last):\n${recent}\n\n`;
+  const need = convo.filter(c => c.who === 'friend' && !c.refined).slice(-6).map(c => '#' + c.id);
+  user += need.length ? `FRIEND lines needing translation: ${need.join(', ')}\n\n` : `No lines need translation; return "translations":[]\n\n`;
   const last = convo[convo.length - 1];
   if (extraAsk) user += `ME's special request for the next reply (Korean or English): "${extraAsk}". Make all 4 suggestions satisfy this request, still varying the type.`;
   else if (!last) user += `Suggest good opening lines to start the meeting.`;
@@ -358,7 +362,20 @@ function parseJSON(t) {
 }
 
 const TYPE_LABEL = { agree: '동의', question: '질문', disagree: '반대 / 우려', opinion: '내 의견' };
+function applyTranslations(list) {
+  (list || []).forEach(t => {
+    const c = convo[t.id]; if (!c || c.who !== 'friend' || !t.ko) return;
+    c.ko = t.ko; c.refined = true;
+    if (t.en_fixed) c.en = t.en_fixed;
+    if (c.el && c.el.isConnected) {
+      c.el.querySelector('.en').textContent = c.en;
+      const k = c.el.querySelector('.ko'); k.textContent = t.ko; k.title = 'AI가 다듬은 번역';
+      c.el.classList.add('refined');
+    }
+  });
+}
 function renderSuggestions(data) {
+  applyTranslations(data.translations);
   $('#gist').textContent = data.gist_ko ? '지금 상황: ' + data.gist_ko : '';
   const box = $('#suggestions'); box.innerHTML = '';
   (data.suggestions || []).forEach(sg => {
@@ -380,7 +397,7 @@ async function requestSuggestions(extraAsk) {
   try {
     const { system, user } = buildPrompt(extraAsk);
     const data = parseJSON(await callLLM(system, user));
-    if (id === sugReqId) renderSuggestions(data);
+    if (id === sugReqId) renderSuggestions(data); else applyTranslations(data.translations);
   } catch (e) {
     if (id === sugReqId) $('#gist').textContent = '제안 오류: ' + e.message;
   } finally { if (id === sugReqId) $('#sugSpin').innerHTML = ''; }
