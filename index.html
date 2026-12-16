@@ -127,7 +127,7 @@ let pipWin = null;
 const $ = s => document.querySelector(s) || (pipWin && pipWin.document.querySelector(s));
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const captionsEl = $('#captions'), statusEl = $('#status'), startBtn = $('#startBtn');
-const DEFAULT_MODELS = { anthropic: 'claude-haiku-4-5', openai: 'gpt-4.1-mini', gemini: 'gemini-2.5-flash' };
+const DEFAULT_MODELS = { anthropic: 'claude-haiku-4-5', openai: 'gpt-4.1-mini', gemini: 'gemini-3.5-flash-lite' };
 
 let recog = null, running = false, translator = null, translatorTried = false;
 let interimEl = null, lastInterim = '', interimTimer = null;
@@ -144,6 +144,7 @@ const S = {
     const d = JSON.parse(localStorage.getItem('meetingAssistant') || '{}');
     $('#context').value = d.context || '';
     $('#provider').value = d.provider || 'anthropic';
+    if (d.model === 'gemini-2.5-flash') { d.model = DEFAULT_MODELS.gemini; localStorage.setItem('meetingAssistant', JSON.stringify(d)); }
     $('#model').value = d.model || DEFAULT_MODELS[$('#provider').value];
     $('#apiKey').value = d.apiKey || '';
     $('#style').value = d.style || 'casual';
@@ -336,7 +337,17 @@ async function callLLM(system, user) {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: { responseMimeType: 'application/json' } })
   });
-  const d = await r.json(); if (!r.ok) throw new Error(d.error?.message || r.status);
+  const d = await r.json();
+  if (!r.ok) {
+    const msg = d.error?.message || String(r.status);
+    const m = msg.match(/use models\/([\w.-]+)/);
+    if (m && m[1] !== model && !callLLM._retried) {
+      const cur = S.get(); cur.model = m[1]; localStorage.setItem('meetingAssistant', JSON.stringify(cur));
+      $('#model').value = m[1]; callLLM._retried = true;
+      try { return await callLLM(system, user); } finally { callLLM._retried = false; }
+    }
+    throw new Error(msg);
+  }
   return d.candidates[0].content.parts.map(p => p.text || '').join('');
 }
 
